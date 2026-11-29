@@ -23,11 +23,19 @@ describe("class mode", () => {
     expect(parseSpeakers("not json", 1)).toEqual([{ name: "", title: "" }]);
   });
 
-  it("never sends photos: reserves an empty area and forbids drawing people", () => {
+  it("without a plate: reserves an empty area and forbids drawing people", () => {
     const text = classModeLines(2, "from 5% to 95% of the width and from 42% to 80% of the height").join("\n");
-    expect(text).toMatch(/keep this area EMPTY for 2 real speaker photo cards/);
+    expect(text).toMatch(/keep this area EMPTY for 2 real speaker photos/);
     expect(text).toMatch(/Do NOT draw any person/);
     expect(text).toMatch(/Do not write any speaker names/);
+  });
+
+  it("with a plate: keeps the real speakers in place and forbids other people", () => {
+    const text = classModeLines(2, "x", "FIRST").join("\n");
+    expect(text).toMatch(/the FIRST attached image shows the 2 real speakers/);
+    expect(text).toMatch(/do not change their faces/);
+    expect(text).toMatch(/Do not add any other person/);
+    expect(text).toMatch(/Never copy or reproduce people from any reference/);
   });
 
   it("forbids invented faces when no photo is given", () => {

@@ -75,6 +75,11 @@ export async function POST(request: NextRequest) {
     const contentMode = !carousel && !metaAd && isContentMode(contentModeField) ? contentModeField : "general";
     // Speaker photos never go to the model; the browser pastes them afterwards.
     const speakerCount = contentMode === "class" ? Math.max(0, Math.min(SPEAKER_LIMITS.max, Math.floor(Number(form.get("speakerCount")) || 0))) : 0;
+    // The real speakers, cut out and placed at their final position (transparent PNG/WebP).
+    const speakerPlate =
+      (contentMode === "class" && speakerCount > 0) || (metaAd?.classMode && metaAd.speakerCount > 0)
+        ? await validateReferenceImage(form.get("speakerPlate"))
+        : null;
     const logoCornerField = form.get("logoCorner");
     const logoCorner = isLogoCorner(logoCornerField) ? logoCornerField : null;
 
@@ -100,6 +105,7 @@ export async function POST(request: NextRequest) {
       logoCorner,
       contentMode,
       speakerCount,
+      speakerPlate,
     };
   } catch (err) {
     if (err instanceof ValidationError) return errorResponse(400, err.code, err.message);
@@ -120,6 +126,7 @@ export async function POST(request: NextRequest) {
     logoCorner,
     contentMode,
     speakerCount,
+    speakerPlate,
   } = parsed;
   const model = getModel(settings.model)!;
   const format = resolveFormat({
@@ -133,6 +140,7 @@ export async function POST(request: NextRequest) {
     (metaAd
       ? buildMetaAdSlidePrompt({
           ...metaAd,
+          speakerPlate: Boolean(speakerPlate),
           quality: settings.quality,
           aspectRatio: format,
           hasStyleAnchor: Boolean(styleAnchor),
@@ -160,10 +168,12 @@ export async function POST(request: NextRequest) {
           logoCorner,
           contentMode,
           speakerCount,
+          speakerPlate: Boolean(speakerPlate),
         }));
 
   // Order matters: the prompts refer to "the first / second attached image".
-  const references = [sizeMaster, styleAnchor, reference].filter((r) => r !== null);
+  // Order matters: prompts refer to them as FIRST / SECOND / … attached image.
+  const references = [sizeMaster, styleAnchor, speakerPlate, reference].filter((r) => r !== null);
   const slide = carousel?.plan.slides.find((s) => s.index === carousel.slideIndex);
 
   const startedAt = Date.now();

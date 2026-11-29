@@ -30,6 +30,7 @@ import {
 import { createZip } from "@/lib/zip";
 import { recordGeneration } from "@/lib/cost-calibration";
 import SpeakerPhotos, { type Speaker } from "@/components/SpeakerPhotos";
+import { renderSpeakerPlate } from "@/lib/speaker-render";
 import type { ContentMode } from "@/lib/speakers";
 import type { SlideJobStatus } from "@/types/carousel";
 import type { GenerateResponse, GenerationSettings as Settings } from "@/types/generation";
@@ -414,6 +415,8 @@ export default function MetaAdsGenerator({
         speakerCount: speakersFor(slide).length,
       }),
     );
+    const plate = await renderSpeakerPlate(overlaysFor(slide), size.exportSize.width, size.exportSize.height, bandFor(overlay, size));
+    if (plate) form.set("speakerPlate", plate, plate.name);
     if (refs.sizeMaster) form.set("sizeMaster", refs.sizeMaster, refs.sizeMaster.name);
     if (refs.styleAnchor) form.set("styleAnchor", refs.styleAnchor, refs.styleAnchor.name);
     if (reference) form.set("referenceImage", reference.file, reference.file.name);

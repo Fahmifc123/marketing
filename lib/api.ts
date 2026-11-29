@@ -187,6 +187,8 @@ export interface MetaAdSlideInput {
   speakerCount: number;
   /** Class / program content (no people drawn by the model). */
   classMode: boolean;
+  /** Set by the route when a speaker plate file is attached. */
+  speakerPlate?: boolean;
 }
 
 /** Validates one Meta Ads card: pasted shared context + slide prompt + position. */

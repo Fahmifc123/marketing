@@ -102,6 +102,7 @@ async function drawCutouts(
   speakers: SpeakerOverlay[],
   family: string,
   band?: SpeakerBand | null,
+  withLabels = true,
 ) {
   const { zone } = speakerLayout(speakers.length, width, height, band);
   const n = speakers.length;
@@ -140,7 +141,7 @@ async function drawCutouts(
     ctx.restore();
     bmp.close();
   }
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; withLabels && i < n; i++) {
     const lw = Math.min(slotW * 0.9, zw * 0.5);
     const cx = zone.x + zone.width * ((i + 0.5) / n);
     drawLabel(ctx, family, speakers[i], { x: cx - lw / width / 2, y: (bottom - labelH * 1.25) / height, width: lw / width, height: labelH / height }, width, height);
@@ -199,4 +200,35 @@ export async function drawSpeakers(
 
     drawLabel(ctx, family, sp, layout.labels[i], width, height);
   }
+}
+
+/**
+ * Transparent image with the cut-out speakers at their final position (no
+ * labels), sent to the image model so it designs the poster around them.
+ * Same geometry as the final paste, so the originals land exactly on top.
+ */
+export async function renderSpeakerPlate(
+  speakers: SpeakerOverlay[],
+  width: number,
+  height: number,
+  band?: SpeakerBand | null,
+): Promise<File | null> {
+  if (!speakers.length || !speakers.every((s) => s.cutout)) return null;
+  const scale = Math.min(1, 1024 / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  await drawCutouts(ctx, canvas.width, canvas.height, speakers.slice(0, 3), "sans-serif", band, false);
+  for (const [type, q] of [
+    ["image/webp", 0.9],
+    ["image/png", undefined],
+  ] as const) {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, q));
+    if (blob && blob.type === type && blob.size < 3.5 * 1024 * 1024) {
+      return new File([blob], `speaker-plate.${type === "image/webp" ? "webp" : "png"}`, { type });
+    }
+  }
+  return null;
 }

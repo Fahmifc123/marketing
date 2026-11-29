@@ -55,6 +55,8 @@ export interface BuildPromptInput {
   /** "class": class / program promo; the app pastes speaker photos into a reserved area. */
   contentMode?: ContentMode;
   speakerCount?: number;
+  /** The real speakers are attached (first image) at their final positions. */
+  speakerPlate?: boolean;
 }
 
 export interface BriefAnalysis {
@@ -285,7 +287,9 @@ export function buildIntelligoPrompt(input: BuildPromptInput): string {
       section(
         "Reference image",
         bullet([
-          "A reference image is attached.",
+          input.contentMode === "class" && input.speakerPlate && (input.speakerCount ?? 0) > 0
+            ? "The SECOND attached image is the marketer's reference (use it for style/layout only — never copy its people)."
+            : "A reference image is attached.",
           ...referenceIntents.map((intent) => REFERENCE_IMAGE_RULES[intent]),
           "Apply the reference only as described above; everything else follows the Intelligo ID visual system and the brief.",
         ]),
@@ -296,7 +300,9 @@ export function buildIntelligoPrompt(input: BuildPromptInput): string {
   if (input.contentMode === "class") {
     const n = input.speakerCount ?? 0;
     const { width, height } = format.generationSize;
-    parts.push(section("Class / program", bullet(classModeLines(n, n > 0 ? describeSpeakerZone(n, width, height) : null))));
+    parts.push(
+      section("Class / program", bullet(classModeLines(n, n > 0 ? describeSpeakerZone(n, width, height) : null, input.speakerPlate && n > 0 ? "FIRST" : null))),
+    );
   }
 
   // 11. Negative constraints
@@ -470,6 +476,8 @@ export interface BuildMetaAdPromptInput {
   /** Class / program carousel (the app pastes real speaker photos). */
   classMode?: boolean;
   speakerCount?: number;
+  /** The real speakers are attached at their final positions (after size master / style anchor). */
+  speakerPlate?: boolean;
 }
 
 const PLACEMENT_GUIDANCE: Record<string, string[]> = {
@@ -592,7 +600,8 @@ export function buildMetaAdSlidePrompt(input: BuildMetaAdPromptInput): string {
     const n = input.speakerCount ?? 0;
     const { width: gw, height: gh } = format.generationSize;
     const band = speakerBandForCard(overlay?.layout ?? null, gw, gh, input.logoCorner ?? null);
-    parts.push(section("Class / program", bullet(classModeLines(n, n > 0 ? describeSpeakerZone(n, gw, gh, band) : null))));
+    const plateOrdinal = input.speakerPlate && n > 0 ? ["FIRST", "SECOND", "THIRD"][Number(input.hasSizeMaster) + Number(input.hasStyleAnchor)] : null;
+    parts.push(section("Class / program", bullet(classModeLines(n, n > 0 ? describeSpeakerZone(n, gw, gh, band) : null, plateOrdinal))));
   }
 
   // Attached images, in order: size master, style anchor, marketer's reference.
@@ -609,9 +618,12 @@ export function buildMetaAdSlidePrompt(input: BuildMetaAdPromptInput): string {
       `The ${ordinal()} attached image is card 1 of this carousel. Match its typography style, margins, color balance and graphic language so all cards read as one series — but do NOT copy its headline, subject or composition.`,
     );
   }
+  if (input.classMode && input.speakerPlate && (input.speakerCount ?? 0) > 0) {
+    refs.push(`The ${ordinal()} attached image is the SPEAKER PLATE described above (real people at their final positions).`);
+  }
   if (input.hasReference) {
     refs.push(
-      `The ${ordinal()} attached image is the marketer's reference.`,
+      `The ${ordinal()} attached image is the marketer's reference${input.classMode ? " (style/layout only — never copy its people)" : ""}.`,
       ...detectReferenceIntents(combined).map((intent) => REFERENCE_IMAGE_RULES[intent]),
     );
   }

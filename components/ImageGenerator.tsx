@@ -14,6 +14,7 @@ import ReferenceUploader, { type ReferenceImage } from "@/components/ReferenceUp
 import SpeakerPhotos, { type Speaker } from "@/components/SpeakerPhotos";
 import type { ContentMode } from "@/lib/speakers";
 import { recordGeneration } from "@/lib/cost-calibration";
+import { renderSpeakerPlate } from "@/lib/speaker-render";
 import { base64ToBlob, copyText, createThumbnail, downloadBlob, finalizeImage } from "@/lib/client-image";
 import { isStoryPrompt } from "@/lib/content-detection";
 import { addHistoryItem, deleteHistoryItem, listHistory } from "@/lib/history-store";
@@ -213,8 +214,20 @@ export default function ImageGenerator() {
     if (request.reference) form.set("referenceImage", request.reference.file, request.reference.file.name);
     if (request.contentMode === "class") {
       form.set("contentMode", "class");
-      // Photos stay in the browser; the model only leaves room for them.
       form.set("speakerCount", String(request.speakers?.length ?? 0));
+      // Cut-out speakers at their final spot: the model designs around them,
+      // then the originals are pasted back on top (faces never change).
+      const fmt = resolveFormat({
+        formatId: request.settings.formatId,
+        customRatio: request.settings.customRatio,
+        autoStory: !request.settings.formatExplicit && isStoryPrompt(request.prompt),
+      });
+      const plate = await renderSpeakerPlate(
+        (request.speakers ?? []).map((sp) => ({ photo: sp.file, cutout: sp.cutout, name: "", title: "" })),
+        fmt.generationSize.width,
+        fmt.generationSize.height,
+      );
+      if (plate) form.set("speakerPlate", plate, plate.name);
     }
     form.set("developerMode", String(devMode));
     if (activeLogo) form.set("logoCorner", activeLogo.corner);
