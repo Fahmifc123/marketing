@@ -18,7 +18,7 @@ export interface TextOverlay {
 let cachedFamily: string | null = null;
 
 /** The page's brand font stack (Inter via next/font), loaded before drawing. */
-export async function brandFont(): Promise<string> {
+async function brandFont(): Promise<string> {
   if (!cachedFamily) {
     cachedFamily = getComputedStyle(document.body).fontFamily || "Inter, system-ui, sans-serif";
   }

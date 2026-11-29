@@ -14,7 +14,7 @@ import {
 import { isStoryPrompt } from "@/lib/content-detection";
 import { getModel, PROMPT_LIMITS, resolveFormat, sizeForModel } from "@/lib/image-settings";
 import { isLogoCorner } from "@/lib/logo-placement";
-import { SPEAKER_LIMITS, isContentMode } from "@/lib/speakers";
+import { SPEAKER_LIMITS, isContentMode, parseSpeakers } from "@/lib/speakers";
 import { generateImage, logSafeError, toUserFacingError } from "@/lib/openai";
 import { actualImageCost, estimateImageCost } from "@/lib/pricing";
 import {
@@ -73,13 +73,12 @@ export async function POST(request: NextRequest) {
     const developerMode = form.get("developerMode") === "true";
     const contentModeField = form.get("contentMode");
     const contentMode = !carousel && !metaAd && isContentMode(contentModeField) ? contentModeField : "general";
-    // Speaker photos never go to the model; the browser pastes them afterwards.
-    const speakerCount = contentMode === "class" ? Math.max(0, Math.min(SPEAKER_LIMITS.max, Math.floor(Number(form.get("speakerCount")) || 0))) : 0;
-    // The real speakers, cut out and placed at their final position (transparent PNG/WebP).
-    const speakerPlate =
-      (contentMode === "class" && speakerCount > 0) || (metaAd?.classMode && metaAd.speakerCount > 0)
-        ? await validateReferenceImage(form.get("speakerPlate"))
-        : null;
+    const speakerFiles = contentMode === "class" ? form.getAll("speakerPhoto") : [];
+    if (speakerFiles.length > SPEAKER_LIMITS.max) {
+      throw new ValidationError("invalid_reference", `Maksimal ${SPEAKER_LIMITS.max} foto pembicara.`);
+    }
+    const speakerPhotos = (await Promise.all(speakerFiles.map((f) => validateReferenceImage(f)))).filter((p) => p !== null);
+    const speakers = parseSpeakers(form.get("speakers"), speakerPhotos.length);
     const logoCornerField = form.get("logoCorner");
     const logoCorner = isLogoCorner(logoCornerField) ? logoCornerField : null;
 
@@ -104,8 +103,8 @@ export async function POST(request: NextRequest) {
       promptOverride,
       logoCorner,
       contentMode,
-      speakerCount,
-      speakerPlate,
+      speakerPhotos,
+      speakers,
     };
   } catch (err) {
     if (err instanceof ValidationError) return errorResponse(400, err.code, err.message);
@@ -125,8 +124,8 @@ export async function POST(request: NextRequest) {
     promptOverride,
     logoCorner,
     contentMode,
-    speakerCount,
-    speakerPlate,
+    speakerPhotos,
+    speakers,
   } = parsed;
   const model = getModel(settings.model)!;
   const format = resolveFormat({
@@ -140,7 +139,6 @@ export async function POST(request: NextRequest) {
     (metaAd
       ? buildMetaAdSlidePrompt({
           ...metaAd,
-          speakerPlate: Boolean(speakerPlate),
           quality: settings.quality,
           aspectRatio: format,
           hasStyleAnchor: Boolean(styleAnchor),
@@ -167,13 +165,11 @@ export async function POST(request: NextRequest) {
           referenceImage: reference ? { name: reference.displayName } : null,
           logoCorner,
           contentMode,
-          speakerCount,
-          speakerPlate: Boolean(speakerPlate),
+          speakers,
         }));
 
   // Order matters: the prompts refer to "the first / second attached image".
-  // Order matters: prompts refer to them as FIRST / SECOND / … attached image.
-  const references = [sizeMaster, styleAnchor, speakerPlate, reference].filter((r) => r !== null);
+  const references = [sizeMaster, styleAnchor, reference, ...speakerPhotos].filter((r) => r !== null);
   const slide = carousel?.plan.slides.find((s) => s.index === carousel.slideIndex);
 
   const startedAt = Date.now();

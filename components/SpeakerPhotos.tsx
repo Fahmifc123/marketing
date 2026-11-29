@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { fetchImageFromUrl, imageFromClipboard, prepareSpeakerPhoto, ReferenceImageError } from "@/lib/client-image";
 import { REFERENCE_IMAGE } from "@/lib/image-settings";
-import { cutOutPerson } from "@/lib/person-cutout";
 import { SPEAKER_LIMITS } from "@/lib/speakers";
 
 export interface Speaker {
@@ -12,10 +11,6 @@ export interface Speaker {
   previewUrl: string;
   name: string;
   title: string;
-  /** Background-removed person (PNG, transparent). null while pending / when it failed. */
-  cutout: Blob | null;
-  cutoutUrl: string | null;
-  cutoutState: "pending" | "done" | "failed";
 }
 
 interface Props {
@@ -32,21 +27,6 @@ export default function SpeakerPhotos({ value, onChange, disabled }: Props) {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState("");
   const full = value.length >= SPEAKER_LIMITS.max;
-  const latest = useRef(value);
-  useEffect(() => {
-    latest.current = value;
-  }, [value]);
-
-  function startCutout(key: string, file: File) {
-    cutOutPerson(file)
-      .then((cutout) => {
-        const url = URL.createObjectURL(cutout);
-        onChange(latest.current.map((s) => (s.previewUrl === key ? { ...s, cutout, cutoutUrl: url, cutoutState: "done" as const } : s)));
-      })
-      .catch(() => {
-        onChange(latest.current.map((s) => (s.previewUrl === key ? { ...s, cutoutState: "failed" as const } : s)));
-      });
-  }
 
   async function add(files: File[]) {
     setError(null);
@@ -59,12 +39,9 @@ export default function SpeakerPhotos({ value, onChange, disabled }: Props) {
           break;
         }
         const file = await prepareSpeakerPhoto(f);
-        const previewUrl = URL.createObjectURL(file);
-        next = [...next, { file, previewUrl, name: "", title: "", cutout: null, cutoutUrl: null, cutoutState: "pending" }];
+        next = [...next, { file, previewUrl: URL.createObjectURL(file), name: "", title: "" }];
       }
       onChange(next);
-      latest.current = next;
-      for (const sp of next) if (sp.cutoutState === "pending" && !value.includes(sp)) startCutout(sp.previewUrl, sp.file);
     } catch (err) {
       onChange(next);
       setError(err instanceof ReferenceImageError ? err.message : "Foto tidak dapat dibaca.");
@@ -95,7 +72,6 @@ export default function SpeakerPhotos({ value, onChange, disabled }: Props) {
 
   function remove(i: number) {
     URL.revokeObjectURL(value[i].previewUrl);
-    if (value[i].cutoutUrl) URL.revokeObjectURL(value[i].cutoutUrl!);
     onChange(value.filter((_, j) => j !== i));
   }
 
@@ -120,17 +96,8 @@ export default function SpeakerPhotos({ value, onChange, disabled }: Props) {
         <ul className="mb-2 space-y-2">
           {value.map((s, i) => (
             <li key={s.previewUrl} className="flex items-start gap-3 rounded-lg border border-line bg-canvas p-2.5">
-              <div className="flex shrink-0 flex-col items-center gap-0.5">
-                {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview */}
-                <img
-                  src={s.cutoutUrl ?? s.previewUrl}
-                  alt=""
-                  className={`h-16 w-16 rounded-md border border-line object-contain ${s.cutoutUrl ? "bg-[repeating-conic-gradient(#e5edf0_0_25%,#fff_0_50%)] bg-[length:12px_12px]" : "bg-white object-cover"}`}
-                />
-                <span className={`text-[9px] font-semibold ${s.cutoutState === "failed" ? "text-danger" : "text-muted"}`}>
-                  {s.cutoutState === "pending" ? "Memotong latar…" : s.cutoutState === "done" ? "Latar dihapus ✓" : "Pakai kartu foto"}
-                </span>
-              </div>
+              {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview */}
+              <img src={s.previewUrl} alt="" className="h-16 w-16 shrink-0 rounded-md border border-line bg-white object-cover" />
               <div className="grid min-w-0 flex-1 gap-1.5">
                 <input
                   value={s.name}
@@ -216,7 +183,7 @@ export default function SpeakerPhotos({ value, onChange, disabled }: Props) {
         </p>
       ) : (
         <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          Foto TIDAK dikirim ke AI. Latar foto dihapus otomatis di browser, lalu orangnya ditempel persis (tidak digambar ulang) di depan desain, lengkap dengan nama & jabatan. Pakai foto potret yang jelas, setengah badan.
+          Foto ditempel apa adanya — wajah, pakaian dan warna kulit tidak diubah AI. Pakai foto jelas, menghadap depan.
         </p>
       )}
     </div>

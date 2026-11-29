@@ -14,7 +14,6 @@ import ReferenceUploader, { type ReferenceImage } from "@/components/ReferenceUp
 import SpeakerPhotos, { type Speaker } from "@/components/SpeakerPhotos";
 import type { ContentMode } from "@/lib/speakers";
 import { recordGeneration } from "@/lib/cost-calibration";
-import { renderSpeakerPlate } from "@/lib/speaker-render";
 import { base64ToBlob, copyText, createThumbnail, downloadBlob, finalizeImage } from "@/lib/client-image";
 import { isStoryPrompt } from "@/lib/content-detection";
 import { addHistoryItem, deleteHistoryItem, listHistory } from "@/lib/history-store";
@@ -154,6 +153,7 @@ export default function ImageGenerator() {
             logoCorner,
             contentMode,
             speakerCount: speakers.length,
+            speakers: speakers.map((s) => ({ name: s.name, title: s.title })),
           }),
         });
         const data = (await res.json()) as PromptPreviewResponse | { ok: false; error: { message: string } };
@@ -187,10 +187,6 @@ export default function ImageGenerator() {
       promptRef.current?.focus();
       return;
     }
-    if (request.contentMode === "class" && request.speakers?.some((sp) => sp.cutoutState === "pending")) {
-      setError("Tunggu sebentar — latar foto pembicara sedang dihapus.");
-      return;
-    }
     if (request.settings.formatId === "custom" && !isValidCustomRatio(request.settings.customRatio)) {
       setError("Rasio custom harus antara 1:3 dan 3:1.");
       return;
@@ -214,20 +210,8 @@ export default function ImageGenerator() {
     if (request.reference) form.set("referenceImage", request.reference.file, request.reference.file.name);
     if (request.contentMode === "class") {
       form.set("contentMode", "class");
-      form.set("speakerCount", String(request.speakers?.length ?? 0));
-      // Cut-out speakers at their final spot: the model designs around them,
-      // then the originals are pasted back on top (faces never change).
-      const fmt = resolveFormat({
-        formatId: request.settings.formatId,
-        customRatio: request.settings.customRatio,
-        autoStory: !request.settings.formatExplicit && isStoryPrompt(request.prompt),
-      });
-      const plate = await renderSpeakerPlate(
-        (request.speakers ?? []).map((sp) => ({ photo: sp.file, cutout: sp.cutout, name: "", title: "" })),
-        fmt.generationSize.width,
-        fmt.generationSize.height,
-      );
-      if (plate) form.set("speakerPlate", plate, plate.name);
+      for (const sp of request.speakers ?? []) form.append("speakerPhoto", sp.file, sp.file.name);
+      form.set("speakers", JSON.stringify((request.speakers ?? []).map((sp) => ({ name: sp.name, title: sp.title }))));
     }
     form.set("developerMode", String(devMode));
     if (activeLogo) form.set("logoCorner", activeLogo.corner);
@@ -255,9 +239,7 @@ export default function ImageGenerator() {
       }
 
       // The official logo is composited by the browser — never drawn by the model.
-      const speakerOverlays =
-        request.contentMode === "class" ? (request.speakers ?? []).map((sp) => ({ photo: sp.file, cutout: sp.cutout, name: sp.name, title: sp.title })) : [];
-      const { blob } = await finalizeImage(base64ToBlob(data.image.b64, data.image.mimeType), activeLogo, null, undefined, speakerOverlays);
+      const { blob } = await finalizeImage(base64ToBlob(data.image.b64, data.image.mimeType), activeLogo);
       const { meta } = data;
       const item: CreativeResult = {
         id: newId(),
@@ -410,7 +392,7 @@ export default function ImageGenerator() {
         autoStory={mode === "single" && autoStory}
         estimate={{
           promptChars: mode === "single" ? prompt.length : 600,
-          referenceImages: (reference ? 1 : 0) + (mode === "single" ? 0 : 1),
+          referenceImages: (reference ? 1 : 0) + (mode === "single" && contentMode === "class" ? speakers.length : 0) + (mode === "single" ? 0 : 1),
           images: 1,
         }}
         showFormat={mode !== "meta"}
