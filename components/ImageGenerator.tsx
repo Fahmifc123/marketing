@@ -186,6 +186,10 @@ export default function ImageGenerator() {
       promptRef.current?.focus();
       return;
     }
+    if (request.contentMode === "class" && request.speakers?.some((sp) => sp.cutoutState === "pending")) {
+      setError("Tunggu sebentar — latar foto pembicara sedang dihapus.");
+      return;
+    }
     if (request.settings.formatId === "custom" && !isValidCustomRatio(request.settings.customRatio)) {
       setError("Rasio custom harus antara 1:3 dan 3:1.");
       return;
@@ -239,7 +243,7 @@ export default function ImageGenerator() {
 
       // The official logo is composited by the browser — never drawn by the model.
       const speakerOverlays =
-        request.contentMode === "class" ? (request.speakers ?? []).map((sp) => ({ photo: sp.file, name: sp.name, title: sp.title })) : [];
+        request.contentMode === "class" ? (request.speakers ?? []).map((sp) => ({ photo: sp.file, cutout: sp.cutout, name: sp.name, title: sp.title })) : [];
       const { blob } = await finalizeImage(base64ToBlob(data.image.b64, data.image.mimeType), activeLogo, null, undefined, speakerOverlays);
       const { meta } = data;
       const item: CreativeResult = {

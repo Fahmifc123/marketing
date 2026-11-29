@@ -8,6 +8,8 @@ import { brandFont } from "@/lib/text-render";
 
 export interface SpeakerOverlay {
   photo: Blob;
+  /** Background-removed person; when every speaker has one, they stand in the design (no cards). */
+  cutout?: Blob | null;
   name: string;
   title: string;
 }
@@ -37,10 +39,115 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, weight: number, fa
   return size;
 }
 
+function drawLabel(
+  ctx: CanvasRenderingContext2D,
+  family: string,
+  sp: SpeakerOverlay,
+  l: { x: number; y: number; width: number; height: number },
+  width: number,
+  height: number,
+) {
+  const name = sp.name.trim();
+  const title = sp.title.trim();
+  if (!name && !title) return;
+  const lx = l.x * width;
+  const lw = l.width * width;
+  const lh = (title && name ? l.height : l.height * 0.7) * height;
+  const ly = (l.y + l.height) * height - lh;
+  const pad = lh * 0.32;
+  const accent = Math.max(4, lh * 0.12);
+
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 20, 40, 0.3)";
+  ctx.shadowBlur = lh * 0.35;
+  ctx.shadowOffsetY = lh * 0.08;
+  roundRect(ctx, lx, ly, lw, lh, lh / 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  roundRect(ctx, lx, ly, lw, lh, lh / 2);
+  ctx.clip();
+  ctx.fillStyle = ORANGE;
+  ctx.fillRect(lx, ly, accent, lh);
+  ctx.restore();
+
+  const textX = lx + accent + pad;
+  const maxText = lw - accent - pad * 2;
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  if (name && title) {
+    const nameSize = fitFont(ctx, name, 800, family, lh * 0.36, maxText);
+    ctx.fillStyle = NAVY;
+    ctx.fillText(name, textX, ly + lh * 0.47);
+    fitFont(ctx, title, 500, family, Math.min(nameSize * 0.78, lh * 0.27), maxText);
+    ctx.fillStyle = MUTED;
+    ctx.fillText(title, textX, ly + lh * 0.8);
+  } else {
+    const text = name || title;
+    fitFont(ctx, text, name ? 800 : 600, family, lh * 0.45, maxText);
+    ctx.fillStyle = NAVY;
+    ctx.fillText(text, textX, ly + lh * 0.65);
+  }
+}
+
+/**
+ * Poster style: background-removed people standing side by side in the
+ * speaker area, bottom-anchored, with name labels across their lower body.
+ */
+async function drawCutouts(ctx: CanvasRenderingContext2D, width: number, height: number, speakers: SpeakerOverlay[], family: string) {
+  const { zone } = speakerLayout(speakers.length, width, height);
+  const n = speakers.length;
+  const zx = zone.x * width;
+  const zw = zone.width * width;
+  const zy = zone.y * height;
+  const zh = zone.height * height;
+  const slotW = zw / n;
+  const bottom = zy + zh;
+  const labelH = zh * 0.17;
+
+  for (let i = 0; i < n; i++) {
+    const bmp = await createImageBitmap(speakers[i].cutout!);
+    // Person fills the area height (head near the top), bottom anchored.
+    // The body ends behind the name label (hides the photo's bottom edge).
+    const cut = bottom - labelH * 0.7;
+    let drawH = (cut - zy) * 1.06;
+    let drawW = (bmp.width / bmp.height) * drawH;
+    const maxW = slotW * 1.12;
+    if (drawW > maxW) {
+      drawW = maxW;
+      drawH = (bmp.height / bmp.width) * drawW;
+    }
+    const cx = zx + slotW * (i + 0.5);
+    const x = cx - drawW / 2;
+    const y = cut + labelH * 0.12 - drawH;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, cut);
+    ctx.clip();
+    ctx.shadowColor = "rgba(0, 15, 35, 0.45)";
+    ctx.shadowBlur = drawW * 0.06;
+    ctx.shadowOffsetY = drawW * 0.015;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, x, y, drawW, drawH);
+    ctx.restore();
+    bmp.close();
+  }
+  for (let i = 0; i < n; i++) {
+    const lw = Math.min(slotW * 0.9, zw * 0.5);
+    const cx = zone.x + zone.width * ((i + 0.5) / n);
+    drawLabel(ctx, family, speakers[i], { x: cx - lw / width / 2, y: (bottom - labelH * 1.25) / height, width: lw / width, height: labelH / height }, width, height);
+  }
+}
+
 export async function drawSpeakers(ctx: CanvasRenderingContext2D, width: number, height: number, speakers: SpeakerOverlay[]) {
   if (!speakers.length) return;
-  const layout = speakerLayout(speakers.length, width, height);
   const family = await brandFont();
+  if (speakers.every((s) => s.cutout)) {
+    await drawCutouts(ctx, width, height, speakers.slice(0, 3), family);
+    return;
+  }
+  const layout = speakerLayout(speakers.length, width, height);
 
   for (let i = 0; i < Math.min(speakers.length, layout.cards.length); i++) {
     const sp = speakers[i];
@@ -77,49 +184,6 @@ export async function drawSpeakers(ctx: CanvasRenderingContext2D, width: number,
     ctx.restore();
     bmp.close();
 
-    // Name label (only when a name or title was entered).
-    const name = sp.name.trim();
-    const title = sp.title.trim();
-    if (!name && !title) continue;
-    const l = layout.labels[i];
-    const lx = l.x * width;
-    const lw = l.width * width;
-    const lh = (title && name ? l.height : l.height * 0.7) * height;
-    const ly = (l.y + l.height) * height - lh;
-    const pad = lh * 0.32;
-    const accent = Math.max(4, lh * 0.12);
-
-    ctx.save();
-    ctx.shadowColor = "rgba(0, 20, 40, 0.3)";
-    ctx.shadowBlur = lh * 0.35;
-    ctx.shadowOffsetY = lh * 0.08;
-    roundRect(ctx, lx, ly, lw, lh, lh / 2);
-    ctx.fillStyle = "#ffffff";
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    roundRect(ctx, lx, ly, lw, lh, lh / 2);
-    ctx.clip();
-    ctx.fillStyle = ORANGE;
-    ctx.fillRect(lx, ly, accent, lh);
-    ctx.restore();
-
-    const textX = lx + accent + pad;
-    const maxText = lw - accent - pad * 2;
-    ctx.textBaseline = "alphabetic";
-    ctx.textAlign = "left";
-    if (name && title) {
-      const nameSize = fitFont(ctx, name, 800, family, lh * 0.36, maxText);
-      ctx.fillStyle = NAVY;
-      ctx.fillText(name, textX, ly + lh * 0.47);
-      fitFont(ctx, title, 500, family, Math.min(nameSize * 0.78, lh * 0.27), maxText);
-      ctx.fillStyle = MUTED;
-      ctx.fillText(title, textX, ly + lh * 0.8);
-    } else {
-      const text = name || title;
-      fitFont(ctx, text, name ? 800 : 600, family, lh * 0.45, maxText);
-      ctx.fillStyle = NAVY;
-      ctx.fillText(text, textX, ly + lh * 0.65);
-    }
+    drawLabel(ctx, family, sp, layout.labels[i], width, height);
   }
 }
