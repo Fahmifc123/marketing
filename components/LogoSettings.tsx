@@ -2,18 +2,21 @@
 
 import { useEffect, useId, useMemo, useState } from "react";
 
-import type { ActiveLogo } from "@/lib/client-image";
+import { tintLogo, type ActiveLogo } from "@/lib/client-image";
 import { getBrandAsset, setBrandAsset } from "@/lib/history-store";
 import {
   DEFAULT_LOGO_CORNER,
   LOGO_COLORS,
   LOGO_CORNERS,
+  LOGO_SWATCHES,
   LOGO_VARIANTS,
+  isHexColor,
   isLogoColor,
   isLogoCorner,
   isLogoVariant,
   logoFileUrl,
   type LogoColor,
+  type LogoFileColor,
   type LogoCorner,
   type LogoVariant,
 } from "@/lib/logo-placement";
@@ -23,9 +26,11 @@ interface Prefs {
   corner: LogoCorner;
   variant: LogoVariant;
   color: LogoColor;
+  /** Used when color = "custom". */
+  customHex: string;
 }
 
-const DEFAULT_PREFS: Prefs = { enabled: true, corner: DEFAULT_LOGO_CORNER, variant: "horizontal", color: "auto" };
+const DEFAULT_PREFS: Prefs = { enabled: true, corner: DEFAULT_LOGO_CORNER, variant: "horizontal", color: "auto", customHex: "#000000" };
 
 const blobCache = new Map<string, Promise<Blob>>();
 function loadLogo(url: string): Promise<Blob> {
@@ -60,6 +65,7 @@ export function useBrandLogo() {
           corner: isLogoCorner(saved.corner) ? saved.corner : DEFAULT_LOGO_CORNER,
           variant: isLogoVariant(saved.variant) ? saved.variant : "horizontal",
           color: isLogoColor(saved.color) ? saved.color : "auto",
+          customHex: isHexColor(saved.customHex) ? saved.customHex : "#000000",
         });
       })
       .catch(() => {});
@@ -70,9 +76,10 @@ export function useBrandLogo() {
 
   useEffect(() => {
     let cancelled = false;
-    const primaryColor = prefs.color === "auto" ? "color" : prefs.color;
+    const custom = prefs.color === "custom";
+    const fileColor: LogoFileColor = prefs.color === "auto" ? "color" : prefs.color === "custom" ? "white" : prefs.color;
     Promise.all([
-      loadLogo(logoFileUrl(prefs.variant, primaryColor)),
+      loadLogo(logoFileUrl(prefs.variant, fileColor)).then((b) => (custom ? tintLogo(b, prefs.customHex) : b)),
       prefs.color === "auto" ? loadLogo(logoFileUrl(prefs.variant, "white")) : Promise.resolve(null),
     ])
       .then(([primary, onDark]) => {
@@ -84,7 +91,7 @@ export function useBrandLogo() {
     return () => {
       cancelled = true;
     };
-  }, [prefs.variant, prefs.color]);
+  }, [prefs.variant, prefs.color, prefs.customHex]);
 
   function update(patch: Partial<Prefs>) {
     setPrefs((p) => {
@@ -99,10 +106,26 @@ export function useBrandLogo() {
     [prefs.enabled, prefs.corner, files],
   );
 
-  return { prefs, update, activeLogo, error };
+  return { prefs, update, activeLogo, error, preview: files?.primary ?? null };
 }
 
 type BrandLogo = ReturnType<typeof useBrandLogo>;
+
+/** Shows the logo that will be pasted, on light and dark backgrounds. */
+function LogoPreview({ blob }: { blob: Blob }) {
+  const url = useMemo(() => URL.createObjectURL(blob), [blob]);
+  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  return (
+    <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-line" aria-label="Pratinjau logo">
+      {["bg-white", "bg-navy"].map((bg) => (
+        <div key={bg} className={`flex h-14 items-center justify-center p-2 ${bg}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview */}
+          <img src={url} alt="" className="max-h-full max-w-full object-contain" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** "Logo resmi" controls: on/off, version, colour, corner. Logo files come from the server. */
 export default function LogoSettings({ logo, disabled }: { logo: BrandLogo; disabled?: boolean }) {
@@ -182,6 +205,36 @@ export default function LogoSettings({ logo, disabled }: { logo: BrandLogo; disa
             ))}
           </select>
         </div>
+        {prefs.color === "custom" && (
+          <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Pilih warna logo">
+            {LOGO_SWATCHES.map((hex) => (
+              <button
+                key={hex}
+                type="button"
+                role="radio"
+                aria-checked={prefs.customHex.toLowerCase() === hex}
+                aria-label={hex}
+                title={hex}
+                disabled={off}
+                onClick={() => logo.update({ customHex: hex })}
+                className={`h-6 w-6 rounded-full border ${prefs.customHex.toLowerCase() === hex ? "ring-2 ring-navy ring-offset-1" : "border-line"}`}
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+            <label className="ml-1 flex items-center gap-1.5 text-xs text-navy">
+              <input
+                type="color"
+                value={prefs.customHex}
+                onChange={(e) => logo.update({ customHex: e.target.value })}
+                disabled={off}
+                className="h-6 w-8 cursor-pointer rounded border border-line bg-white p-0"
+                aria-label="Warna bebas"
+              />
+              <span className="font-mono">{prefs.customHex.toUpperCase()}</span>
+            </label>
+          </div>
+        )}
+        {logo.preview && <LogoPreview blob={logo.preview} />}
         {logo.error && <p className="text-xs text-danger">File logo tidak bisa dimuat dari server.</p>}
       </div>
     </fieldset>

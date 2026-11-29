@@ -289,3 +289,24 @@ export async function prepareSpeakerPhoto(file: File): Promise<File> {
     throw new ReferenceImageError("Foto tidak dapat dibaca. Coba file lain.");
   }
 }
+
+/**
+ * Recolours a single-colour logo: keeps every pixel's shape and transparency,
+ * replaces the colour. Used for "Warna lain" on the official logo files.
+ */
+export async function tintLogo(source: Blob, hex: string): Promise<Blob> {
+  const bmp = await createImageBitmap(source);
+  const canvas = document.createElement("canvas");
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable");
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  ctx.globalCompositeOperation = "source-in";
+  ctx.fillStyle = hex;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const out = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!out) throw new Error("Could not encode logo");
+  return out;
+}

@@ -73,7 +73,7 @@ export function describeLogoZone(corner: LogoCorner, width: number, height: numb
 export type LogoVariant = "horizontal" | "vertical" | "icon" | "wordmark";
 export type LogoFileColor = "color" | "navy" | "white" | "orange";
 /** "auto": full colour on light backgrounds, white on dark backgrounds. */
-export type LogoColor = "auto" | LogoFileColor;
+export type LogoColor = "auto" | LogoFileColor | "custom";
 
 export const LOGO_VARIANTS: Array<{ id: LogoVariant; label: string }> = [
   { id: "horizontal", label: "Horizontal" },
@@ -88,7 +88,13 @@ export const LOGO_COLORS: Array<{ id: LogoColor; label: string }> = [
   { id: "navy", label: "Navy" },
   { id: "white", label: "Putih" },
   { id: "orange", label: "Oranye" },
+  { id: "custom", label: "Warna lain" },
 ];
+
+/** Quick picks for "Warna lain" (the logo shape is recoloured, never redrawn). */
+export const LOGO_SWATCHES = ["#000000", "#ffffff", "#023047", "#ff5400", "#219ebc", "#8ecae6", "#ffb703", "#6b7280"];
+
+export const isHexColor = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
 
 export const isLogoVariant = (v: unknown): v is LogoVariant => LOGO_VARIANTS.some((x) => x.id === v);
 export const isLogoColor = (v: unknown): v is LogoColor => LOGO_COLORS.some((x) => x.id === v);
