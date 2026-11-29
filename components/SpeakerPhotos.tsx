@@ -183,7 +183,7 @@ export default function SpeakerPhotos({ value, onChange, disabled }: Props) {
         </p>
       ) : (
         <p className="mt-1.5 text-xs leading-relaxed text-muted">
-          Foto ditempel apa adanya — wajah, pakaian dan warna kulit tidak diubah AI. Pakai foto jelas, menghadap depan.
+          Foto TIDAK dikirim ke AI: aplikasi menempelkannya persis ke area pembicara setelah gambar jadi, lengkap dengan nama & jabatan. Pakai foto potret (tegak) yang jelas.
         </p>
       )}
     </div>

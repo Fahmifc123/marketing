@@ -153,7 +153,6 @@ export default function ImageGenerator() {
             logoCorner,
             contentMode,
             speakerCount: speakers.length,
-            speakers: speakers.map((s) => ({ name: s.name, title: s.title })),
           }),
         });
         const data = (await res.json()) as PromptPreviewResponse | { ok: false; error: { message: string } };
@@ -210,8 +209,8 @@ export default function ImageGenerator() {
     if (request.reference) form.set("referenceImage", request.reference.file, request.reference.file.name);
     if (request.contentMode === "class") {
       form.set("contentMode", "class");
-      for (const sp of request.speakers ?? []) form.append("speakerPhoto", sp.file, sp.file.name);
-      form.set("speakers", JSON.stringify((request.speakers ?? []).map((sp) => ({ name: sp.name, title: sp.title }))));
+      // Photos stay in the browser; the model only leaves room for them.
+      form.set("speakerCount", String(request.speakers?.length ?? 0));
     }
     form.set("developerMode", String(devMode));
     if (activeLogo) form.set("logoCorner", activeLogo.corner);
@@ -239,7 +238,9 @@ export default function ImageGenerator() {
       }
 
       // The official logo is composited by the browser — never drawn by the model.
-      const { blob } = await finalizeImage(base64ToBlob(data.image.b64, data.image.mimeType), activeLogo);
+      const speakerOverlays =
+        request.contentMode === "class" ? (request.speakers ?? []).map((sp) => ({ photo: sp.file, name: sp.name, title: sp.title })) : [];
+      const { blob } = await finalizeImage(base64ToBlob(data.image.b64, data.image.mimeType), activeLogo, null, undefined, speakerOverlays);
       const { meta } = data;
       const item: CreativeResult = {
         id: newId(),
@@ -392,7 +393,7 @@ export default function ImageGenerator() {
         autoStory={mode === "single" && autoStory}
         estimate={{
           promptChars: mode === "single" ? prompt.length : 600,
-          referenceImages: (reference ? 1 : 0) + (mode === "single" && contentMode === "class" ? speakers.length : 0) + (mode === "single" ? 0 : 1),
+          referenceImages: (reference ? 1 : 0) + (mode === "single" ? 0 : 1),
           images: 1,
         }}
         showFormat={mode !== "meta"}

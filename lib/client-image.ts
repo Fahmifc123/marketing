@@ -1,5 +1,6 @@
 /** Browser-side image helpers. */
 import { REFERENCE_IMAGE } from "@/lib/image-settings";
+import { drawSpeakers, type SpeakerOverlay } from "@/lib/speaker-render";
 import { logoZone, type LogoCorner } from "@/lib/logo-placement";
 import { drawCardText, type TextOverlay } from "@/lib/text-render";
 
@@ -167,6 +168,8 @@ export async function composeCreative(
      * (even if the API returned a fallback size with another ratio).
      */
     size?: { width: number; height: number };
+    /** Real speaker photos pasted into the reserved speaker area. */
+    speakers?: SpeakerOverlay[];
   },
 ): Promise<Blob> {
   const base = await createImageBitmap(image);
@@ -182,6 +185,7 @@ export async function composeCreative(
   ctx.drawImage(base, (width - base.width * scale) / 2, (height - base.height * scale) / 2, base.width * scale, base.height * scale);
   base.close();
 
+  if (options.speakers?.length) await drawSpeakers(ctx, canvas.width, canvas.height, options.speakers);
   if (options.text) await drawCardText(ctx, canvas.width, canvas.height, options.text, options.logo?.corner ?? null);
   if (options.logo) await drawLogo(ctx, canvas.width, canvas.height, options.logo);
 
@@ -200,10 +204,11 @@ export async function finalizeImage(
   logo: ActiveLogo | null,
   text: TextOverlay | null = null,
   size?: { width: number; height: number },
+  speakers: SpeakerOverlay[] = [],
 ): Promise<{ blob: Blob; logoApplied: boolean }> {
-  if (!logo && !text && !size) return { blob: raw, logoApplied: false };
+  if (!logo && !text && !size && !speakers.length) return { blob: raw, logoApplied: false };
   try {
-    return { blob: await composeCreative(raw, { logo, text, size }), logoApplied: Boolean(logo) };
+    return { blob: await composeCreative(raw, { logo, text, size, speakers }), logoApplied: Boolean(logo) };
   } catch {
     return { blob: raw, logoApplied: false };
   }
