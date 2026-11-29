@@ -76,3 +76,46 @@ describe("isPrivateAddress", () => {
     expect(isPrivateAddress("8.8.8.8")).toBe(false);
   });
 });
+
+describe("Meta Ads speaker band", () => {
+  it("puts speakers opposite the app text and clear of the logo", async () => {
+    const { speakerBandForCard, textZone } = await import("@/lib/text-layout");
+    for (const [w, h] of [
+      [1088, 1088],
+      [1088, 1360],
+      [1088, 1920],
+    ]) {
+      const bottomText = textZone("bottom", w, h, "top-left");
+      const b1 = speakerBandForCard("bottom", w, h, "top-left")!;
+      expect(b1.bottom).toBeLessThanOrEqual(bottomText.y);
+      expect(b1.top).toBeGreaterThan(0.05);
+      const topText = textZone("top", w, h, "top-left");
+      const b2 = speakerBandForCard("top", w, h, "top-left")!;
+      expect(b2.top).toBeGreaterThanOrEqual(topText.y + topText.height);
+      expect(b2.bottom).toBeLessThanOrEqual(h / w > 1.6 ? 0.79 : 0.95);
+    }
+    expect(speakerBandForCard(null, 1088, 1360, null)).toBeNull();
+  });
+
+  it("adds the class section to Meta card prompts", async () => {
+    const { buildMetaAdSlidePrompt } = await import("@/lib/prompt-builder");
+    const { resolveFormat } = await import("@/lib/image-settings");
+    const p = buildMetaAdSlidePrompt({
+      sharedContext: "",
+      slidePrompt: "Cover workshop Excel + AI",
+      slideIndex: 1,
+      totalSlides: 3,
+      quality: "high",
+      aspectRatio: resolveFormat({ formatId: "instagram-portrait", customRatio: { width: 4, height: 5 }, autoStory: false }),
+      hasStyleAnchor: false,
+      hasSizeMaster: false,
+      hasReference: false,
+      logoCorner: "top-left",
+      textOverlay: { layout: "bottom" },
+      classMode: true,
+      speakerCount: 2,
+    });
+    expect(p).toMatch(/SPEAKER AREA/);
+    expect(p).toMatch(/Do NOT draw any person/);
+  });
+});

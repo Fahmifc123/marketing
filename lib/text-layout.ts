@@ -117,3 +117,28 @@ export function stripQuotedCopy(prompt: string): string {
   if (extractExactText(prompt).length === 0) return prompt;
   return prompt.replace(/"[^"\n]{1,200}"|“[^”\n]{1,200}”/g, "[copy added later by the app]");
 }
+
+/**
+ * Speaker area for a Meta card with app-rendered text: the free band on the
+ * other side of the text zone (and clear of the logo and, for 9:16, Meta's
+ * interface areas). null when the model writes the text (default area).
+ */
+export function speakerBandForCard(
+  layout: TextLayout | null,
+  width: number,
+  height: number,
+  logoCorner: LogoCorner | null,
+): { top: number; bottom: number } | null {
+  if (!layout) return null;
+  const vertical = height / width > 1.6;
+  const tz = textZone(layout, width, height, logoCorner);
+  const logo = logoCorner ? logoZone(logoCorner, width, height) : null;
+  if (layout === "bottom") {
+    let top = vertical ? 0.15 : 0.06;
+    if (logo && logoCorner?.startsWith("top")) top = Math.max(top, logo.y + logo.height + 0.02);
+    return { top, bottom: tz.y - 0.01 };
+  }
+  let bottom = vertical ? 0.79 : 0.95;
+  if (logo && logoCorner?.startsWith("bottom")) bottom = Math.min(bottom, logo.y - 0.02);
+  return { top: tz.y + tz.height + 0.01, bottom };
+}

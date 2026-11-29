@@ -22,14 +22,22 @@ export interface SpeakerLayout {
 
 const CARD_ASPECT = 3 / 4; // width / height, like a portrait photo card
 
-export function speakerLayout(count: number, width: number, height: number): SpeakerLayout {
+/** Vertical band (fractions) to place the speaker area in, e.g. opposite the app-rendered text. */
+export interface SpeakerBand {
+  top: number;
+  bottom: number;
+}
+
+export function speakerLayout(count: number, width: number, height: number, band?: SpeakerBand | null): SpeakerLayout {
   const n = Math.max(1, Math.min(3, count));
   const ratio = height / width;
   const isStory = ratio > 1.6;
   const isLandscape = ratio < 0.9;
 
   // Lower-middle band: below the headline, above the date/price strip.
-  const zone: Rect = isStory
+  const zone: Rect = band
+    ? { x: 0.05, y: band.top, width: 0.9, height: Math.max(0.15, band.bottom - band.top) }
+    : isStory
     ? { x: 0.06, y: 0.4, width: 0.88, height: 0.34 }
     : isLandscape
       ? { x: 0.5, y: 0.2, width: 0.46, height: 0.66 }
@@ -61,7 +69,7 @@ export function speakerLayout(count: number, width: number, height: number): Spe
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 /** Plain-language description of the reserved area for the image prompt. */
-export function describeSpeakerZone(count: number, width: number, height: number): string {
-  const { zone } = speakerLayout(count, width, height);
+export function describeSpeakerZone(count: number, width: number, height: number, band?: SpeakerBand | null): string {
+  const { zone } = speakerLayout(count, width, height, band);
   return `from ${pct(zone.x)} to ${pct(zone.x + zone.width)} of the width and from ${pct(zone.y)} to ${pct(zone.y + zone.height)} of the height`;
 }

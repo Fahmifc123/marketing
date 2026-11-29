@@ -32,6 +32,8 @@ export async function POST(request: NextRequest) {
       hasSizeMaster: body.hasSizeMaster === true,
       hasReference: body.hasReference === true,
       logoCorner: isLogoCorner(body.logoCorner) ? body.logoCorner : null,
+      classMode: body.classMode === true,
+      speakerCount: Math.max(0, Math.min(3, Math.floor(Number(body.speakerCount) || 0))),
     });
     return NextResponse.json({ ok: true, prompt }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {

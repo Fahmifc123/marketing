@@ -38,7 +38,7 @@ import {
   REFERENCE_IMAGE_RULES,
 } from "@/lib/intelligo-style";
 import { describeLogoZone, type LogoCorner } from "@/lib/logo-placement";
-import { describeTextZone, stripQuotedCopy, type TextLayout } from "@/lib/text-layout";
+import { describeTextZone, speakerBandForCard, stripQuotedCopy, type TextLayout } from "@/lib/text-layout";
 import type { CarouselPlan } from "@/types/carousel";
 import type { CampaignContext, ContentType, FunnelStage } from "@/types/generation";
 import type { QualityId, ResolvedFormat } from "@/types/image";
@@ -467,6 +467,9 @@ export interface BuildMetaAdPromptInput {
   logoCorner?: LogoCorner | null;
   /** App-rendered copy: the model renders no text and keeps this zone calm. */
   textOverlay?: { layout: TextLayout } | null;
+  /** Class / program carousel (the app pastes real speaker photos). */
+  classMode?: boolean;
+  speakerCount?: number;
 }
 
 const PLACEMENT_GUIDANCE: Record<string, string[]> = {
@@ -585,6 +588,12 @@ export function buildMetaAdSlidePrompt(input: BuildMetaAdPromptInput): string {
 
   const logoReferenced = input.hasReference && detectReferenceIntents(combined).includes("logo");
   parts.push(section("Logo", bullet(logoLines(input.logoCorner, format, logoReferenced))));
+  if (input.classMode) {
+    const n = input.speakerCount ?? 0;
+    const { width: gw, height: gh } = format.generationSize;
+    const band = speakerBandForCard(overlay?.layout ?? null, gw, gh, input.logoCorner ?? null);
+    parts.push(section("Class / program", bullet(classModeLines(n, n > 0 ? describeSpeakerZone(n, gw, gh, band) : null))));
+  }
 
   // Attached images, in order: size master, style anchor, marketer's reference.
   const refs: string[] = [];

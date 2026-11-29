@@ -24,10 +24,13 @@ import {
   TEXT_LAYOUTS,
   extractCardText,
   type CardText,
+  speakerBandForCard,
   type TextLayout,
 } from "@/lib/text-layout";
 import { createZip } from "@/lib/zip";
 import { recordGeneration } from "@/lib/cost-calibration";
+import SpeakerPhotos, { type Speaker } from "@/components/SpeakerPhotos";
+import type { ContentMode } from "@/lib/speakers";
 import type { SlideJobStatus } from "@/types/carousel";
 import type { GenerateResponse, GenerationSettings as Settings } from "@/types/generation";
 import type { HistoryItem } from "@/types/image";
@@ -279,6 +282,10 @@ export default function MetaAdsGenerator({
   const [useAnchor, setUseAnchor] = useState(true);
   const [overlayOn, setOverlayOn] = useState(true);
   const [textLayout, setTextLayout] = useState<TextLayout>("bottom");
+  const [contentMode, setContentMode] = useState<ContentMode>("general");
+  const [speakers, setSpeakers] = useState<Speaker[]>([]);
+  /** Card numbers (1-based) that show the speakers. */
+  const [speakerCards, setSpeakerCards] = useState<number[]>([1]);
   const [editingSlide, setEditingSlide] = useState<number | null>(null);
   const [editText, setEditText] = useState<CardText>(EMPTY_CARD_TEXT);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -300,6 +307,10 @@ export default function MetaAdsGenerator({
 
   const sizes = META_AD_SIZES.filter((s) => selected.includes(s.id));
   const livePreview = parsePastedPrompt(paste);
+  const speakersFor = (slide: number) => (contentMode === "class" && speakerCards.includes(slide) ? speakers : []);
+  const overlaysFor = (slide: number) => speakersFor(slide).map((sp) => ({ photo: sp.file, cutout: sp.cutout, name: sp.name, title: sp.title }));
+  const bandFor = (overlay: TextLayout | null, size: MetaAdSize) =>
+    speakerBandForCard(overlay, size.exportSize.width, size.exportSize.height, activeLogo?.corner ?? null);
   const slideCount = draft?.slides.length ?? 0;
   const tooMany = slideCount > META_ADS_LIMITS.maxSlides;
   const emptySlide = draft?.slides.some((s) => s.trim().length < META_ADS_LIMITS.minSlideLength) ?? false;
@@ -353,6 +364,8 @@ export default function MetaAdsGenerator({
         hasReference: Boolean(reference),
         logoCorner: activeLogo?.corner ?? null,
         textOverlay: overlayOn ? { layout: textLayout } : null,
+        classMode: contentMode === "class",
+        speakerCount: speakersFor(slideIndex).length,
       }),
     });
     const data = await res.json();
@@ -397,6 +410,8 @@ export default function MetaAdsGenerator({
         slideIndex: slide,
         totalSlides: target.slides.length,
         textOverlay: overlay ? { layout: overlay } : null,
+        classMode: contentMode === "class",
+        speakerCount: speakersFor(slide).length,
       }),
     );
     if (refs.sizeMaster) form.set("sizeMaster", refs.sizeMaster, refs.sizeMaster.name);
@@ -423,7 +438,7 @@ export default function MetaAdsGenerator({
       const raw = base64ToBlob(data.image.b64, data.image.mimeType);
       const text = overlay ? { text: target.texts[slide - 1] ?? EMPTY_CARD_TEXT, layout: overlay } : null;
       // Composed on the exact Meta size, so copy and logo are never cropped.
-      const { blob } = await finalizeImage(raw, activeLogo, text, size.exportSize);
+      const { blob } = await finalizeImage(raw, activeLogo, text, size.exportSize, overlaysFor(slide), bandFor(overlay, size));
       setJob(id, { status: "done", blob, raw, url: URL.createObjectURL(blob) });
       recordGeneration(data.meta.model, data.meta.quality, data.meta.size, data.meta.usage?.outputTokens);
       try {
@@ -466,6 +481,10 @@ export default function MetaAdsGenerator({
 
   async function generateAll() {
     if (!draft || running || tooMany || emptySlide || sizes.length === 0 || !validateKey()) return;
+    if (contentMode === "class" && speakers.some((sp) => sp.cutoutState === "pending")) {
+      setError("Tunggu sebentar — latar foto pembicara sedang dihapus.");
+      return;
+    }
     const target: Draft = {
       shared: draft.shared.trim(),
       slides: draft.slides.map((s) => s.trim()),
@@ -579,7 +598,7 @@ export default function MetaAdsGenerator({
       const id = key(slide, size.id);
       const job = jobs[id];
       if (job?.status !== "done" || !job.raw) continue;
-      const { blob } = await finalizeImage(job.raw, activeLogo, { text, layout }, size.exportSize);
+      const { blob } = await finalizeImage(job.raw, activeLogo, { text, layout }, size.exportSize, overlaysFor(slide), bandFor(layout, size));
       setJob(id, { ...job, blob, url: URL.createObjectURL(blob) });
     }
     setEditingSlide(null);
@@ -713,6 +732,66 @@ export default function MetaAdsGenerator({
           <button type="button" onClick={() => setPaste(EXAMPLE)} className="mt-2 text-xs font-semibold text-navy-600 hover:text-navy">
             Isi contoh
           </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <span className="label">Jenis konten</span>
+            <div role="radiogroup" aria-label="Jenis konten Meta Ads" className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-white p-1 text-sm font-semibold">
+              {(
+                [
+                  ["general", "Non-kelas"],
+                  ["class", "Kelas / Program"],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={contentMode === m}
+                  disabled={running}
+                  onClick={() => setContentMode(m)}
+                  className={`rounded-md px-3 py-2 transition-colors ${contentMode === m ? "bg-navy text-white" : "text-navy hover:bg-pale"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {contentMode === "class" && (
+            <>
+              <SpeakerPhotos value={speakers} onChange={setSpeakers} disabled={running} />
+              {speakers.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-navy">Pembicara tampil di kartu:</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {Array.from({ length: Math.max(1, livePreview.slides.length || draft?.slides.length || 1) }, (_, i) => i + 1).map((n) => {
+                      const on = speakerCards.includes(n);
+                      return (
+                        <label
+                          key={n}
+                          className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-orange ${
+                            on ? "border-navy bg-navy text-white" : "border-line bg-white text-navy hover:border-navy-400"
+                          } ${running ? "pointer-events-none opacity-50" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="sr-only"
+                            checked={on}
+                            onChange={() => setSpeakerCards(on ? speakerCards.filter((c) => c !== n) : [...speakerCards, n].sort((a, b) => a - b))}
+                          />
+                          Kartu {n}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1 text-[11px] text-muted">
+                    Di kartu terpilih, AI mengosongkan area {overlayOn ? (textLayout === "bottom" ? "atas (teks di bawah)" : "bawah (teks di atas)") : "tengah-bawah"} untuk pembicara; foto asli ditempel aplikasi.
+                  </p>
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         <fieldset className="rounded-xl border border-line bg-canvas p-4">

@@ -183,6 +183,10 @@ export interface MetaAdSlideInput {
   totalSlides: number;
   /** App-rendered copy (the model renders no text). */
   textOverlay: { layout: TextLayout } | null;
+  /** Class poster: the app pastes this many speaker photos onto the card. */
+  speakerCount: number;
+  /** Class / program content (no people drawn by the model). */
+  classMode: boolean;
 }
 
 /** Validates one Meta Ads card: pasted shared context + slide prompt + position. */
@@ -214,7 +218,9 @@ export function validateMetaAdInput(input: unknown): MetaAdSlideInput {
   }
   const overlay = data.textOverlay as { layout?: unknown } | null | undefined;
   const textOverlay = overlay && isTextLayout(overlay.layout) ? { layout: overlay.layout } : null;
-  return { sharedContext, slidePrompt, slideIndex, totalSlides, textOverlay };
+  const speakerCount = Math.max(0, Math.min(3, Math.floor(Number(data.speakerCount) || 0)));
+  const classMode = data.classMode === true;
+  return { sharedContext, slidePrompt, slideIndex, totalSlides, textOverlay, speakerCount, classMode };
 }
 
 /** Parses the optional `metaAd` form field (JSON). */

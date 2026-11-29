@@ -3,7 +3,7 @@
  * Photo pixels are only scaled and cropped — never redrawn — and names/titles
  * are typeset by the app, spelled exactly as entered.
  */
-import { speakerLayout } from "@/lib/speaker-layout";
+import { speakerLayout, type SpeakerBand } from "@/lib/speaker-layout";
 import { brandFont } from "@/lib/text-render";
 
 export interface SpeakerOverlay {
@@ -95,8 +95,15 @@ function drawLabel(
  * Poster style: background-removed people standing side by side in the
  * speaker area, bottom-anchored, with name labels across their lower body.
  */
-async function drawCutouts(ctx: CanvasRenderingContext2D, width: number, height: number, speakers: SpeakerOverlay[], family: string) {
-  const { zone } = speakerLayout(speakers.length, width, height);
+async function drawCutouts(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  speakers: SpeakerOverlay[],
+  family: string,
+  band?: SpeakerBand | null,
+) {
+  const { zone } = speakerLayout(speakers.length, width, height, band);
   const n = speakers.length;
   const zx = zone.x * width;
   const zw = zone.width * width;
@@ -140,14 +147,20 @@ async function drawCutouts(ctx: CanvasRenderingContext2D, width: number, height:
   }
 }
 
-export async function drawSpeakers(ctx: CanvasRenderingContext2D, width: number, height: number, speakers: SpeakerOverlay[]) {
+export async function drawSpeakers(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  speakers: SpeakerOverlay[],
+  band?: SpeakerBand | null,
+) {
   if (!speakers.length) return;
   const family = await brandFont();
   if (speakers.every((s) => s.cutout)) {
-    await drawCutouts(ctx, width, height, speakers.slice(0, 3), family);
+    await drawCutouts(ctx, width, height, speakers.slice(0, 3), family, band);
     return;
   }
-  const layout = speakerLayout(speakers.length, width, height);
+  const layout = speakerLayout(speakers.length, width, height, band);
 
   for (let i = 0; i < Math.min(speakers.length, layout.cards.length); i++) {
     const sp = speakers[i];
