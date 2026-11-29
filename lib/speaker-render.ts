@@ -103,7 +103,12 @@ async function drawCutouts(
   family: string,
   band?: SpeakerBand | null,
   withLabels = true,
+  boxes?: { x: number; y: number; width: number; height: number }[] | null,
 ) {
+  if (boxes && boxes.length === speakers.length) {
+    await drawOverPeople(ctx, width, height, speakers, family, boxes, withLabels);
+    return;
+  }
   const { zone } = speakerLayout(speakers.length, width, height, band);
   const n = speakers.length;
   const zx = zone.x * width;
@@ -148,17 +153,69 @@ async function drawCutouts(
   }
 }
 
+/**
+ * Pastes each real speaker exactly over the person the image model drew
+ * (found by segmentation), so the AI design stays and only the people are
+ * replaced by the original photos.
+ */
+async function drawOverPeople(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  speakers: SpeakerOverlay[],
+  family: string,
+  boxes: { x: number; y: number; width: number; height: number }[],
+  withLabels: boolean,
+) {
+  const placed: { x: number; y: number; w: number; h: number }[] = [];
+  for (let i = 0; i < speakers.length; i++) {
+    const b = boxes[i];
+    const bx = b.x * width;
+    const by = b.y * height;
+    const bw = b.width * width;
+    const bh = b.height * height;
+    const bmp = await createImageBitmap(speakers[i].cutout!);
+    // Cover the AI person: match its height, and its width if that is larger.
+    let drawH = bh * 1.04;
+    let drawW = (bmp.width / bmp.height) * drawH;
+    if (drawW < bw * 1.02) {
+      drawW = bw * 1.04;
+      drawH = (bmp.height / bmp.width) * drawW;
+    }
+    const x = bx + bw / 2 - drawW / 2;
+    const y = by - bh * 0.03;
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 15, 35, 0.35)";
+    ctx.shadowBlur = drawW * 0.04;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bmp, x, y, drawW, drawH);
+    ctx.restore();
+    bmp.close();
+    placed.push({ x, y, w: drawW, h: Math.min(drawH, by + bh - y) });
+  }
+  if (!withLabels) return;
+  for (let i = 0; i < speakers.length; i++) {
+    const p = placed[i];
+    const labelH = Math.max(height * 0.055, Math.min(height * 0.075, p.h * 0.17));
+    const lw = Math.min(Math.max(p.w * 0.95, width * 0.3), width * 0.46);
+    const cx = Math.min(Math.max(p.x + p.w / 2, lw / 2 + width * 0.03), width - lw / 2 - width * 0.03);
+    const ly = p.y + p.h - labelH * 1.15;
+    drawLabel(ctx, family, speakers[i], { x: (cx - lw / 2) / width, y: ly / height, width: lw / width, height: labelH / height }, width, height);
+  }
+}
+
 export async function drawSpeakers(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   speakers: SpeakerOverlay[],
   band?: SpeakerBand | null,
+  boxes?: { x: number; y: number; width: number; height: number }[] | null,
 ) {
   if (!speakers.length) return;
   const family = await brandFont();
   if (speakers.every((s) => s.cutout)) {
-    await drawCutouts(ctx, width, height, speakers.slice(0, 3), family, band);
+    await drawCutouts(ctx, width, height, speakers.slice(0, 3), family, band, true, boxes);
     return;
   }
   const layout = speakerLayout(speakers.length, width, height, band);

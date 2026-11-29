@@ -172,6 +172,8 @@ export async function composeCreative(
     speakers?: SpeakerOverlay[];
     /** Vertical band for the speaker area (Meta cards with app text); default area when omitted. */
     speakerBand?: { top: number; bottom: number } | null;
+    /** Where the model drew each speaker (fractions); the originals are pasted over them. */
+    speakerBoxes?: { x: number; y: number; width: number; height: number }[] | null;
   },
 ): Promise<Blob> {
   const base = await createImageBitmap(image);
@@ -187,7 +189,7 @@ export async function composeCreative(
   ctx.drawImage(base, (width - base.width * scale) / 2, (height - base.height * scale) / 2, base.width * scale, base.height * scale);
   base.close();
 
-  if (options.speakers?.length) await drawSpeakers(ctx, canvas.width, canvas.height, options.speakers, options.speakerBand);
+  if (options.speakers?.length) await drawSpeakers(ctx, canvas.width, canvas.height, options.speakers, options.speakerBand, options.speakerBoxes);
   if (options.text) await drawCardText(ctx, canvas.width, canvas.height, options.text, options.logo?.corner ?? null);
   if (options.logo) await drawLogo(ctx, canvas.width, canvas.height, options.logo);
 
@@ -211,7 +213,13 @@ export async function finalizeImage(
 ): Promise<{ blob: Blob; logoApplied: boolean }> {
   if (!logo && !text && !size && !speakers.length) return { blob: raw, logoApplied: false };
   try {
-    return { blob: await composeCreative(raw, { logo, text, size, speakers, speakerBand }), logoApplied: Boolean(logo) };
+    // Find where the model drew the speakers so the originals cover them exactly.
+    let speakerBoxes = null;
+    if (speakers.length && speakers.every((s) => s.cutout)) {
+      const { findPeople } = await import("@/lib/person-cutout");
+      speakerBoxes = await findPeople(raw, speakers.length).catch(() => null);
+    }
+    return { blob: await composeCreative(raw, { logo, text, size, speakers, speakerBand, speakerBoxes }), logoApplied: Boolean(logo) };
   } catch {
     return { blob: raw, logoApplied: false };
   }

@@ -172,3 +172,78 @@ export async function cutOutPerson(photo: Blob): Promise<Blob> {
   if (!blob) throw new Error("Could not encode cut-out");
   return blob;
 }
+
+export interface PersonBox {
+  /** Fractions of the image (0–1). */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Finds where people are in a generated image (largest person regions,
+ * left to right). Used to paste the real speakers exactly over the people the
+ * image model drew. Returns [] when it cannot find `count` distinct people.
+ */
+export async function findPeople(image: Blob, count: number): Promise<PersonBox[]> {
+  const bmp = await createImageBitmap(image);
+  const scale = Math.min(1, 1024 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d")?.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  const seg = await segmenter();
+  const result = seg.segment(canvas);
+  const bg = result.confidenceMasks?.[0];
+  if (!bg) return [];
+  const w = bg.width;
+  const h = bg.height;
+  const data = bg.getAsFloat32Array();
+  result.close();
+
+  // Connected person regions with bounding boxes.
+  const label = new Int32Array(w * h);
+  const regions: { size: number; minX: number; minY: number; maxX: number; maxY: number }[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < w * h; start++) {
+    if (label[start] || data[start] > 0.5) continue;
+    const r = { size: 0, minX: w, minY: h, maxX: 0, maxY: 0 };
+    regions.push(r);
+    const id = regions.length;
+    label[start] = id;
+    stack.push(start);
+    while (stack.length) {
+      const p = stack.pop()!;
+      const x = p % w;
+      const y = (p - x) / w;
+      r.size++;
+      if (x < r.minX) r.minX = x;
+      if (x > r.maxX) r.maxX = x;
+      if (y < r.minY) r.minY = y;
+      if (y > r.maxY) r.maxY = y;
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, y > 0 ? p - w : -1, y < h - 1 ? p + w : -1]) {
+        if (q >= 0 && !label[q] && data[q] <= 0.5) {
+          label[q] = id;
+          stack.push(q);
+        }
+      }
+    }
+  }
+  const minSize = w * h * 0.01;
+  const big = regions.filter((r) => r.size >= minSize).sort((a, b) => b.size - a.size);
+  const toBox = (r: { minX: number; minY: number; maxX: number; maxY: number }): PersonBox => ({
+    x: r.minX / w,
+    y: r.minY / h,
+    width: (r.maxX - r.minX + 1) / w,
+    height: (r.maxY - r.minY + 1) / h,
+  });
+  if (big.length >= count) return big.slice(0, count).map(toBox).sort((a, b) => a.x - b.x);
+  // People touching each other form one region: split it evenly.
+  if (big.length === 1 && count > 1) {
+    const b = toBox(big[0]);
+    return Array.from({ length: count }, (_, i) => ({ ...b, x: b.x + (b.width / count) * i, width: b.width / count }));
+  }
+  return [];
+}
